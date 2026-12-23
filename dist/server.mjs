@@ -36804,6 +36804,8 @@ var HOUR = 36e5;
 var STALE_DAYS = 30;
 var BATHING_CREDIT = "Contains Environment Agency bathing water data, licensed under the Open Government Licence v3.0.";
 var POSTCODE_CREDIT = "Postcode location from postcodes.io. Contains OS data \xA9 Crown copyright and database right. Contains Royal Mail data \xA9 Royal Mail copyright and database right. Contains National Statistics data \xA9 Crown copyright and database right.";
+var QUERY_NOTE = "The query only matches site names and council areas, not towns, so tested sites in or near a town can be missing here. Before saying a town has no tested site, or listing all of its sites, search again with near_postcode and no query.";
+var CLOSED_NOTE = "Closed means the site was closed during the season, so it has no classification for that year.";
 var text = (value) => value?._value ?? (typeof value === "string" ? value : void 0);
 var lastPart = (uri) => String(uri ?? "").split("/").pop();
 var profileUrl = (id) => `${BASE}/bwq/profiles/profile.html?site=${id}`;
@@ -36868,7 +36870,7 @@ async function locatePostcode(postcode) {
   if (typeof place?.latitude !== "number" || typeof place?.longitude !== "number") throw new LookupError(`No location was found for postcode ${postcode}.`);
   return { lat: place.latitude, lon: place.longitude };
 }
-async function findBathingWaters({ query, near_postcode, within_km = 25, classification, water_type, limit = 10 }) {
+async function findBathingWaters({ query, near_postcode, within_km = 25, classification, water_type, limit = 10, offset = 0 }) {
   if (query !== void 0 && !hasText(query)) throw new LookupError("The search text has no letters or numbers in it.");
   const [items, origin] = await Promise.all([allWaters(), near_postcode ? locatePostcode(near_postcode) : null]);
   const now = londonNow();
@@ -36885,12 +36887,18 @@ async function findBathingWaters({ query, near_postcode, within_km = 25, classif
   if (classification) rows = rows.filter((r) => r.classification === classification);
   if (water_type) rows = rows.filter((r) => r.water_type === water_type);
   rows.sort((a, b) => origin ? a.distance_km - b.distance_km : a.name.localeCompare(b.name, "en-GB"));
+  const page = rows.slice(offset, offset + limit);
+  const more = offset + page.length < rows.length;
   return {
     total_matches: rows.length,
-    returned: Math.min(rows.length, limit),
-    bathing_waters: rows.slice(0, limit),
+    returned: page.length,
+    ...more ? { next_offset: offset + page.length } : {},
+    bathing_waters: page,
     notes: [
-      ...rows.length ? [] : ["No designated bathing water in England matched. Many places people swim are not designated, so they are not tested. This does not mean the water is clean or unsafe."],
+      ...query ? [rows.length ? QUERY_NOTE : `No match by name. ${QUERY_NOTE}`] : [],
+      ...more ? ["More sites matched than are shown. Use next_offset to see the rest."] : [],
+      ...rows.length || query ? [] : ["No designated bathing water in England matched. Many places people swim are not designated, so they are not tested. This does not mean the water is clean or unsafe."],
+      ...page.some((r) => r.classification === "Closed") ? [CLOSED_NOTE] : [],
       ...origin ? ["Distances are straight lines from the postcode, not travel distances."] : [],
       "Classifications are yearly and based on up to four years of samples. They do not describe the water today."
     ],
@@ -36909,8 +36917,9 @@ async function getBathingWater({ id }) {
     typeof sampleUri === "string" && /^https?:\/\/environment\.data\.gov\.uk\/data\//.test(sampleUri) ? getJson(`${sampleUri.replace(/^http:/, "https:")}.json`, HOUR) : null
   ]);
   const sample = sampleData?.result?.primaryTopic;
+  const row = summarise(item);
   return {
-    ...summarise(item),
+    ...row,
     latitude: item.samplingPoint?.lat,
     longitude: item.samplingPoint?.long,
     water_company: text(item.appointedSewerageUndertaker?.name),
@@ -36923,6 +36932,7 @@ async function getBathingWater({ id }) {
       intestinal_enterococci: count(sample.intestinalEnterococciCount, sample.intestinalEnterococciQualifier)
     } : "Not available",
     notes: [
+      ...row.classification === "Closed" ? [CLOSED_NOTE] : [],
       "One sample shows the water at one moment. The yearly classification is the better guide to usual quality.",
       "Samples are taken in the bathing season, May to September. For advice on the day, use the official page and signs at the site."
     ],
@@ -36964,6 +36974,21 @@ var request = async (params) => {
   if (items.length >= MAX_FETCH) throw new LookupError("Too many licences matched to read them all. Use a narrower search.");
   return items;
 };
+var NAME_MATCH = ["same name", "starts the same", "shares words"];
+var compact = (name) => fold(name).replace(/\b(and|the|ltd|limited|llp|plc)\b/g, "").replace(/ /g, "") || fold(name).replace(/ /g, "");
+function nameCloseness(item, asked) {
+  const wanted = compact(asked);
+  const names = list(item.holder).flatMap((h) => [...list(h.name), ...list(h.memberOf).flatMap((m) => list(m.businessName))]).flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|[\n()]/i)]).map(compact).filter(Boolean);
+  if (names.includes(wanted)) return 0;
+  return names.some((n) => n.startsWith(wanted)) ? 1 : 2;
+}
+async function searchByName(name, otherParams) {
+  const [found, all] = await Promise.all([request({ ...otherParams, "name-search": name }), request(otherParams)]);
+  const seen = new Set(found.map((i) => i["@id"]));
+  const longEnough = compact(name).length >= 5;
+  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? 1 : 0));
+  return [...found, ...missed];
+}
 async function resolveCouncil(name) {
   const names = unique((await request({})).flatMap((i) => list(i.localAuthority).map((a) => a.prefLabel)));
   const wanted = fold(name).replace(/\b(city|borough|district|county|metropolitan|council|of|the)\b/g, " ").replace(/\s+/g, " ").trim() || fold(name);
@@ -36985,18 +37010,19 @@ async function findScrapMetalDealers({ name, licence_number, place, council, sta
     if (value !== void 0 && !hasText(value)) throw new LookupError(`The ${key} has no letters or numbers in it.`);
   }
   const params = {};
-  if (name) params["name-search"] = name;
   if (licence_number) params["number-search"] = licence_number;
   if (place) params["address-search"] = place;
   const matchedCouncil = council ? await resolveCouncil(council) : void 0;
   if (matchedCouncil) params["local-authority"] = matchedCouncil;
-  let rows = (await request(params)).map((item) => summarise2(item));
+  const items = name ? await searchByName(name, params) : await request(params);
+  let rows = items.map((item) => name ? { name_match: NAME_MATCH[nameCloseness(item, name)], ...summarise2(item) } : summarise2(item));
   if (status !== "any") rows = rows.filter((r) => r.status === status);
   const order = { "in date": 0, unclear: 1, expired: 2 };
   rows.sort(
-    (a, b) => order[a.status] - order[b.status] || (a.holders[0]?.business ?? a.holders[0]?.licensee ?? "").localeCompare(b.holders[0]?.business ?? b.holders[0]?.licensee ?? "", "en-GB") || a.licence_number.localeCompare(b.licence_number)
+    (a, b) => (name ? NAME_MATCH.indexOf(a.name_match) - NAME_MATCH.indexOf(b.name_match) : 0) || order[a.status] - order[b.status] || (a.holders[0]?.business ?? a.holders[0]?.licensee ?? "").localeCompare(b.holders[0]?.business ?? b.holders[0]?.licensee ?? "", "en-GB") || a.licence_number.localeCompare(b.licence_number)
   );
   const page = rows.slice(offset, offset + limit);
+  const later = rows.length - offset - page.length;
   return {
     total_matches: rows.length,
     returned: page.length,
@@ -37005,6 +37031,7 @@ async function findScrapMetalDealers({ name, licence_number, place, council, sta
     licences: page,
     notes: [
       ...rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer."],
+      ...later > 0 ? [`${later} more ${later === 1 ? "licence" : "licences"} matched and ${later === 1 ? "is" : "are"} not shown here. ${name ? "The closest names come first, but the" : "The"} dealer you want may be further down. Before saying a dealer is not listed, use next_offset to see the rest or narrow the search.`] : [],
       ...place ? ["Searching by place leaves out mobile collectors, whose entries have no address."] : [],
       "Status is worked out from the expiry date only. A licence can be renewed, suspended or cancelled before this register shows it. The council that issued the licence has the final word.",
       "A collector's licence covers only the area of the council that issued it."
@@ -37035,14 +37062,15 @@ server.registerTool(
   "find_bathing_waters",
   {
     title: "Find bathing waters",
-    description: "Find designated bathing waters in England (beaches, lakes and rivers that are officially tested) by name, council area or distance from a postcode. Returns each one's latest yearly classification (Excellent, Good, Sufficient or Poor), any pollution forecast in force, and open incidents. Use it for questions such as 'is the sea clean at Bournemouth?' or 'which beaches near TR26 are rated Excellent?'. Does not cover Scotland, Wales, Northern Ireland or undesignated swimming spots.",
+    description: "Find designated bathing waters in England (beaches, lakes and rivers that are officially tested) by distance from a postcode, or by site name or council area. For a town, use near_postcode with a postcode in that town: query does not know towns, so it can miss some or all of a town's sites. Returns each one's latest yearly classification (Excellent, Good, Sufficient or Poor), any pollution forecast in force, and open incidents. Use it for questions such as 'is the sea clean at St Ives?' or 'which beaches near TR26 are rated Excellent?'. Does not cover Scotland, Wales, Northern Ireland or undesignated swimming spots.",
     inputSchema: {
-      query: external_exports.string().trim().min(2).max(100).optional().describe("Words from the site name or council area, e.g. 'Bournemouth' or 'Cornwall'. Every word must match."),
+      query: external_exports.string().trim().min(2).max(100).optional().describe("Words from the site name or council area, e.g. 'Bournemouth' or 'Cornwall'. Every word must match. It does not match towns: 'St Ives' finds nothing and 'Torquay' finds only one of several sites, so use near_postcode for those."),
       near_postcode: external_exports.string().trim().min(2).max(10).optional().describe("Full postcode or its first half, e.g. 'TR26 1LP' or 'TR26'. Results are then sorted by distance. It is sent to postcodes.io to find its location."),
       within_km: external_exports.number().min(1).max(200).default(25).describe("Search radius in km. Only used with near_postcode."),
       classification: external_exports.enum(["Excellent", "Good", "Sufficient", "Poor", "Closed"]).optional().describe("Only return sites with this latest classification."),
       water_type: external_exports.enum(["coastal", "estuary", "lake", "river"]).optional().describe("Only return this type of water."),
-      limit: external_exports.number().int().min(1).max(50).default(10).describe("Most results to return.")
+      limit: external_exports.number().int().min(1).max(50).default(10).describe("Most results to return."),
+      offset: external_exports.number().int().min(0).max(1e4).default(0).describe("Results to skip. Use next_offset from the last answer to see more.")
     },
     annotations
   },
@@ -37064,9 +37092,9 @@ server.registerTool(
   "find_scrap_metal_dealers",
   {
     title: "Find scrap metal dealer licences",
-    description: "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
+    description: "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. With a name, the closest names come first and name_match says how close each one is. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
     inputSchema: {
-      name: external_exports.string().trim().min(2).max(100).optional().describe("Business or licensee name. Each word matches the start of a word, e.g. 'church plant'."),
+      name: external_exports.string().trim().min(2).max(100).optional().describe("Business or licensee name. Each word matches the start of a word, e.g. 'church plant'. Punctuation and 'Ltd' do not matter."),
       licence_number: external_exports.string().trim().min(1).max(50).optional().describe("Licence number, e.g. 'LEISMS0019'. Different councils can use the same number."),
       place: external_exports.string().trim().min(2).max(100).optional().describe("Part of a site address, such as a town, street or postcode. Mobile collectors have no address, so use council for them."),
       council: external_exports.string().trim().min(2).max(100).optional().describe("Council that issued the licence, e.g. 'Leicester' or 'County Durham'."),

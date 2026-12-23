@@ -42,6 +42,35 @@ const request = async (params) => {
   return items;
 };
 
+const NAME_MATCH = ["same name", "starts the same", "shares words"];
+
+/** Drops spaces, punctuation and company endings, so "S.M Metals Ltd" and "SM Metals" compare as equal. */
+const compact = (name) => fold(name).replace(/\b(and|the|ltd|limited|llp|plc)\b/g, "").replace(/ /g, "") || fold(name).replace(/ /g, "");
+
+/** How close a licence's names are to the one asked for: an index into NAME_MATCH. */
+export function nameCloseness(item, asked) {
+  const wanted = compact(asked);
+  const names = list(item.holder)
+    .flatMap((h) => [...list(h.name), ...list(h.memberOf).flatMap((m) => list(m.businessName))])
+    .flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|[\n()]/i)])
+    .map(compact)
+    .filter(Boolean);
+  if (names.includes(wanted)) return 0;
+  return names.some((n) => n.startsWith(wanted)) ? 1 : 2;
+}
+
+/**
+ * The register's own name search treats "S & S", "S and S" and "SS" as different, and so misses some dealers.
+ * Add any licence whose name is the same, or starts the same, once punctuation is ignored.
+ */
+async function searchByName(name, otherParams) {
+  const [found, all] = await Promise.all([request({ ...otherParams, "name-search": name }), request(otherParams)]);
+  const seen = new Set(found.map((i) => i["@id"]));
+  const longEnough = compact(name).length >= 5;
+  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? 1 : 0));
+  return [...found, ...missed];
+}
+
 /** The register only accepts a council's exact name, so match loosely against the names it holds. */
 async function resolveCouncil(name) {
   const names = unique((await request({})).flatMap((i) => list(i.localAuthority).map((a) => a.prefLabel)));
@@ -65,22 +94,24 @@ export async function findScrapMetalDealers({ name, licence_number, place, counc
     if (value !== undefined && !hasText(value)) throw new LookupError(`The ${key} has no letters or numbers in it.`);
   }
   const params = {};
-  if (name) params["name-search"] = name;
   if (licence_number) params["number-search"] = licence_number;
   if (place) params["address-search"] = place;
   const matchedCouncil = council ? await resolveCouncil(council) : undefined;
   if (matchedCouncil) params["local-authority"] = matchedCouncil;
 
-  let rows = (await request(params)).map((item) => summarise(item));
+  const items = name ? await searchByName(name, params) : await request(params);
+  let rows = items.map((item) => (name ? { name_match: NAME_MATCH[nameCloseness(item, name)], ...summarise(item) } : summarise(item)));
   if (status !== "any") rows = rows.filter((r) => r.status === status);
   const order = { "in date": 0, unclear: 1, expired: 2 };
   rows.sort(
     (a, b) =>
+      (name ? NAME_MATCH.indexOf(a.name_match) - NAME_MATCH.indexOf(b.name_match) : 0) ||
       order[a.status] - order[b.status] ||
       (a.holders[0]?.business ?? a.holders[0]?.licensee ?? "").localeCompare(b.holders[0]?.business ?? b.holders[0]?.licensee ?? "", "en-GB") ||
       a.licence_number.localeCompare(b.licence_number),
   );
   const page = rows.slice(offset, offset + limit);
+  const later = rows.length - offset - page.length;
   return {
     total_matches: rows.length,
     returned: page.length,
@@ -89,6 +120,9 @@ export async function findScrapMetalDealers({ name, licence_number, place, counc
     licences: page,
     notes: [
       ...(rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer."]),
+      ...(later > 0
+        ? [`${later} more ${later === 1 ? "licence" : "licences"} matched and ${later === 1 ? "is" : "are"} not shown here. ${name ? "The closest names come first, but the" : "The"} dealer you want may be further down. Before saying a dealer is not listed, use next_offset to see the rest or narrow the search.`]
+        : []),
       ...(place ? ["Searching by place leaves out mobile collectors, whose entries have no address."] : []),
       "Status is worked out from the expiry date only. A licence can be renewed, suspended or cancelled before this register shows it. The council that issued the licence has the final word.",
       "A collector's licence covers only the area of the council that issued it.",

@@ -12,6 +12,10 @@ export const BATHING_CREDIT =
 export const POSTCODE_CREDIT =
   "Postcode location from postcodes.io. Contains OS data © Crown copyright and database right. Contains Royal Mail data © Royal Mail copyright and database right. Contains National Statistics data © Crown copyright and database right.";
 
+const QUERY_NOTE =
+  "The query only matches site names and council areas, not towns, so tested sites in or near a town can be missing here. Before saying a town has no tested site, or listing all of its sites, search again with near_postcode and no query.";
+const CLOSED_NOTE = "Closed means the site was closed during the season, so it has no classification for that year.";
+
 const text = (value) => value?._value ?? (typeof value === "string" ? value : undefined);
 const lastPart = (uri) => String(uri ?? "").split("/").pop();
 const profileUrl = (id) => `${BASE}/bwq/profiles/profile.html?site=${id}`;
@@ -87,7 +91,7 @@ export async function locatePostcode(postcode) {
   return { lat: place.latitude, lon: place.longitude };
 }
 
-export async function findBathingWaters({ query, near_postcode, within_km = 25, classification, water_type, limit = 10 }) {
+export async function findBathingWaters({ query, near_postcode, within_km = 25, classification, water_type, limit = 10, offset = 0 }) {
   if (query !== undefined && !hasText(query)) throw new LookupError("The search text has no letters or numbers in it.");
   const [items, origin] = await Promise.all([allWaters(), near_postcode ? locatePostcode(near_postcode) : null]);
   const now = londonNow();
@@ -104,14 +108,20 @@ export async function findBathingWaters({ query, near_postcode, within_km = 25, 
   if (classification) rows = rows.filter((r) => r.classification === classification);
   if (water_type) rows = rows.filter((r) => r.water_type === water_type);
   rows.sort((a, b) => (origin ? a.distance_km - b.distance_km : a.name.localeCompare(b.name, "en-GB")));
+  const page = rows.slice(offset, offset + limit);
+  const more = offset + page.length < rows.length;
   return {
     total_matches: rows.length,
-    returned: Math.min(rows.length, limit),
-    bathing_waters: rows.slice(0, limit),
+    returned: page.length,
+    ...(more ? { next_offset: offset + page.length } : {}),
+    bathing_waters: page,
     notes: [
-      ...(rows.length
+      ...(query ? [rows.length ? QUERY_NOTE : `No match by name. ${QUERY_NOTE}`] : []),
+      ...(more ? ["More sites matched than are shown. Use next_offset to see the rest."] : []),
+      ...(rows.length || query
         ? []
         : ["No designated bathing water in England matched. Many places people swim are not designated, so they are not tested. This does not mean the water is clean or unsafe."]),
+      ...(page.some((r) => r.classification === "Closed") ? [CLOSED_NOTE] : []),
       ...(origin ? ["Distances are straight lines from the postcode, not travel distances."] : []),
       "Classifications are yearly and based on up to four years of samples. They do not describe the water today.",
     ],
@@ -135,8 +145,9 @@ export async function getBathingWater({ id }) {
       : null,
   ]);
   const sample = sampleData?.result?.primaryTopic;
+  const row = summarise(item);
   return {
-    ...summarise(item),
+    ...row,
     latitude: item.samplingPoint?.lat,
     longitude: item.samplingPoint?.long,
     water_company: text(item.appointedSewerageUndertaker?.name),
@@ -154,6 +165,7 @@ export async function getBathingWater({ id }) {
         }
       : "Not available",
     notes: [
+      ...(row.classification === "Closed" ? [CLOSED_NOTE] : []),
       "One sample shows the water at one moment. The yearly classification is the better guide to usual quality.",
       "Samples are taken in the bathing season, May to September. For advice on the day, use the official page and signs at the site.",
     ],

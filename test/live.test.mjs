@@ -49,7 +49,10 @@ test("filters and empty results", async () => {
   assert.ok(poor.bathing_waters.every((w) => w.classification === "Poor"));
   const none = await findBathingWaters({ query: "zzzz nowhere" });
   assert.equal(none.total_matches, 0);
-  assert.match(none.notes[0], /not designated/);
+  assert.match(none.notes[0], /No match by name.*near_postcode/);
+  const far = await findBathingWaters({ near_postcode: "B1 1BB", within_km: 1 });
+  assert.equal(far.total_matches, 0);
+  assert.match(far.notes[0], /not designated/);
 });
 
 test("bad postcodes and ids give clear errors", async () => {
@@ -90,4 +93,49 @@ test("paging covers every licence once", async () => {
 test("searches with nothing to search for are refused", async () => {
   await assert.rejects(findScrapMetalDealers({}), /at least one/);
   await assert.rejects(findScrapMetalDealers({ name: "&&" }), /no letters/);
+});
+
+test("a town search by name always points to the postcode search", async () => {
+  for (const query of ["St Ives", "Newquay", "Falmouth", "Padstow", "Bude", "Torquay"]) {
+    const found = await findBathingWaters({ query });
+    assert.match(found.notes[0], /not towns.*near_postcode/, query);
+  }
+  assert.ok((await findBathingWaters({ near_postcode: "TR26 1LP", within_km: 3 })).total_matches >= 4);
+});
+
+test("bathing results can be paged, and Closed is explained", async () => {
+  const seen = new Set();
+  let offset = 0;
+  let total;
+  do {
+    const page = await findBathingWaters({ classification: "Excellent", limit: 50, offset });
+    page.bathing_waters.forEach((w) => seen.add(w.id));
+    total = page.total_matches;
+    offset = page.next_offset;
+  } while (offset);
+  assert.equal(seen.size, total);
+  const closed = await findBathingWaters({ classification: "Closed" });
+  if (closed.total_matches) assert.ok(closed.notes.some((n) => /^Closed means/.test(n)));
+});
+
+test("the named dealer comes first, however the name is punctuated", async () => {
+  const squash = (s) => s.toLowerCase().replace(/&|\+|\band\b/g, "").replace(/[^a-z0-9]/g, "");
+  for (const name of ["S & S Scrap Metal", "S and S Scrap Metal", "S.M Metals", "SM Metals", "M&L Scrap", "M and L Scrap", "S + S Scrap"]) {
+    const { licences } = await findScrapMetalDealers({ name });
+    assert.equal(licences[0].name_match, "same name", name);
+    const [first] = licences[0].holders;
+    assert.ok([first.business, first.licensee].some((n) => n && squash(n).startsWith(squash(name))), `${name}: ${JSON.stringify(first)}`);
+  }
+  const many = await findScrapMetalDealers({ name: "S & S Scrap Metal" });
+  assert.ok(many.notes.some((n) => /further down/.test(n)));
+});
+
+test("a sample of punctuated names on the register each comes first in its own search", async () => {
+  const { items } = await json(`${SCRAP}?_limit=10000`);
+  const names = items.map((i) => [i.holder].flat()[0]?.memberOf).map((m) => [m].flat()[0]?.businessName).filter((n) => typeof n === "string" && /[&+.]/.test(n));
+  const step = Math.ceil(names.length / 40);
+  for (const name of names.filter((_, i) => i % step === 0)) {
+    const { licences } = await findScrapMetalDealers({ name: name.slice(0, 100) });
+    assert.equal(licences[0]?.name_match, "same name", name);
+  }
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { summarise as water } from "../src/bathing.mjs";
-import { summarise as licence } from "../src/scrap.mjs";
+import { nameCloseness, summarise as licence } from "../src/scrap.mjs";
 import { distanceKm, fold, londonNow, matchesWords } from "../src/util.mjs";
 
 const NOW = "2026-12-23T12:00:00";
@@ -56,4 +56,13 @@ test("merged entries with mixed dates are unclear and carry a warning", () => {
   assert.equal(row.status, "unclear");
   assert.deepEqual(row.expiry_date, ["2025-03-16", "2029-06-10"]);
   assert.match(row.warning, /merged/);
+});
+
+test("dealer names are compared without punctuation or company endings", () => {
+  const close = (business, asked) => nameCloseness(entry({ holder: { name: "Someone Else", memberOf: { businessName: business } } }), asked);
+  assert.equal(close("S & S Scrap Metal", "S and S Scrap Metal"), 0);
+  assert.equal(close("S.M Metals", "SM Metals Ltd"), 0);
+  assert.equal(close("Donald Ward Limited t/a Ward", "Ward"), 0);
+  assert.equal(close("S&S Scrap Collection", "S + S Scrap"), 1);
+  assert.equal(close("Bristol Scrap Metal Ltd", "S & S Scrap Metal"), 2);
 });

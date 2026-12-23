@@ -46,14 +46,16 @@ On Windows, if the server doesn't start, use `"command": "cmd"` and put `"/c", "
 | `get_bathing_water` | Gives one site's history for up to ten years, its latest sample and its location | `id` |
 | `find_scrap_metal_dealers` | Searches licences, with expiry dates | `name`, `licence_number`, `place`, `council`, `status` |
 
-All three only read data. Searches return 10 results unless you ask for more, up to 50.
+All three only read data. Searches return 10 results at a time unless you ask for more, up to 50, and say how to get the rest.
 
 ## What to know before relying on it
 
 - **England only.** Scotland, Wales and Northern Ireland publish their own data.
+- **For a town, search by postcode.** The official data lists site names and council areas, not towns. Searching for "St Ives" by name finds nothing, though there are tested beaches there. Searching by a postcode in the town finds them.
 - **A classification isn't today's water quality.** It's yearly and uses up to four years of samples. Sampling and most forecasts stop outside the May to September season. Check the official page and the signs at the site before you swim.
 - **Some warnings in the official data were never closed.** The server gives the start date and says when one may be out of date.
 - **The licence register can be late or incomplete.** Licence status here comes only from the expiry date. If a dealer is missing or expired, ask the council before drawing a conclusion.
+- **Licence searches by name can bring back many dealers.** The closest names come first, and each result says how close its name is.
 - **Some licence entries are merged.** Where the register has put several entries under one number, the server says so and doesn't guess.
 
 ## Privacy

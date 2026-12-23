@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.traqx-factory/uk-environment-checks",
+  "title": "UK Environment Checks",
+  "description": "Bathing water quality and scrap metal dealer licences in England, from open official data. No key.",
+  "version": "1.0.0",
+  "websiteUrl": "https://github.com/traqx-factory/uk-environment-checks-mcp",
+  "repository": { "url": "https://github.com/traqx-factory/uk-environment-checks-mcp", "source": "github" },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/traqx-factory/uk-environment-checks-mcp/releases/download/v1.0.0/uk-environment-checks-1.0.0.mcpb",
+      "version": "1.0.0",
+      "fileSha256": "b97442a90f3a2bd8b3fa589e88ad050e12f4800438ad9cd71b88202405db094e",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

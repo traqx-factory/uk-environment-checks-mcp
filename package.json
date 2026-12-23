@@ -1,0 +1,25 @@
+{
+  "name": "uk-environment-checks-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for bathing water quality and scrap metal dealer licences in England, from open official data. No key needed.",
+  "mcpName": "io.github.traqx-factory/uk-environment-checks",
+  "type": "module",
+  "bin": { "uk-environment-checks-mcp": "dist/server.mjs" },
+  "files": ["dist", "THIRD_PARTY_LICENSES.txt"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "test:live": "node --test --test-concurrency=2 test/live.test.mjs test/client.test.mjs"
+  },
+  "license": "MIT",
+  "author": "TRAQX Software",
+  "homepage": "https://github.com/traqx-factory/uk-environment-checks-mcp",
+  "repository": { "type": "git", "url": "git+https://github.com/traqx-factory/uk-environment-checks-mcp.git" },
+  "keywords": ["mcp", "uk", "open-data", "bathing-water", "water-quality", "scrap-metal", "environment-agency"],
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "esbuild": "0.28.2",
+    "zod": "4.6.7"
+  }
+}

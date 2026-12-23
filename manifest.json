@@ -1,0 +1,21 @@
+{
+  "manifest_version": "0.3",
+  "name": "uk-environment-checks",
+  "display_name": "UK Environment Checks",
+  "version": "1.0.0",
+  "description": "Bathing water quality and scrap metal dealer licences in England, from open official data.",
+  "author": { "name": "TRAQX Software", "url": "https://github.com/traqx-factory" },
+  "repository": { "type": "git", "url": "https://github.com/traqx-factory/uk-environment-checks-mcp" },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "dist/server.mjs",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/dist/server.mjs"], "env": {} }
+  },
+  "tools": [
+    { "name": "find_bathing_waters", "description": "Find officially tested beaches, lakes and rivers in England and their water quality." },
+    { "name": "get_bathing_water", "description": "Get one bathing water's history, latest sample and any warnings." },
+    { "name": "find_scrap_metal_dealers", "description": "Search scrap metal dealer licences in England." }
+  ],
+  "compatibility": { "runtimes": { "node": ">=20" } }
+}

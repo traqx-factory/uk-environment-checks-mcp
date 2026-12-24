@@ -36974,19 +36974,27 @@ var request = async (params) => {
   if (items.length >= MAX_FETCH) throw new LookupError("Too many licences matched to read them all. Use a narrower search.");
   return items;
 };
-var NAME_MATCH = ["same name", "starts the same", "shares words"];
-var compact = (name) => fold(name).replace(/\b(and|the|ltd|limited|llp|plc)\b/g, "").replace(/ /g, "") || fold(name).replace(/ /g, "");
+var NAME_MATCH = ["same name", "nearly the same name", "starts the same", "shares words"];
+var [SAME, NEARLY, STARTS, SHARES] = NAME_MATCH.keys();
+var withoutCompanyType = (name) => fold(String(name).replace(/\+/g, " and ")).replace(/\b(ltd|limited|llp|plc)\b/g, " ").trim();
+var strictKey = (name) => withoutCompanyType(name).replace(/ /g, "");
+var looseKey = (name) => withoutCompanyType(name).replace(/\b(and|the)\b/g, " ").replace(/\b([a-z0-9]{3,})s\b/g, "$1").replace(/ /g, "");
 function nameCloseness(item, asked) {
-  const wanted = compact(asked);
-  const names = list(item.holder).flatMap((h) => [...list(h.name), ...list(h.memberOf).flatMap((m) => list(m.businessName))]).flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|[\n()]/i)]).map(compact).filter(Boolean);
-  if (names.includes(wanted)) return 0;
-  return names.some((n) => n.startsWith(wanted)) ? 1 : 2;
+  const strict = strictKey(asked);
+  if (!strict) return SHARES;
+  const names = list(item.holder).flatMap((h) => [...list(h.name), ...list(h.memberOf).flatMap((m) => list(m.businessName))]).flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|\n/i)]);
+  if (names.some((n) => strictKey(n) === strict)) return SAME;
+  const loose = looseKey(asked);
+  if (!loose) return SHARES;
+  const looser = names.flatMap((n) => [n, ...String(n).split(/[()]/)]).map(looseKey).filter(Boolean);
+  if (looser.includes(loose)) return NEARLY;
+  return looser.some((n) => n.startsWith(loose)) ? STARTS : SHARES;
 }
 async function searchByName(name, otherParams) {
   const [found, all] = await Promise.all([request({ ...otherParams, "name-search": name }), request(otherParams)]);
   const seen = new Set(found.map((i) => i["@id"]));
-  const longEnough = compact(name).length >= 5;
-  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? 1 : 0));
+  const longEnough = looseKey(name).length >= 5;
+  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? STARTS : NEARLY));
   return [...found, ...missed];
 }
 async function resolveCouncil(name) {
@@ -37016,7 +37024,10 @@ async function findScrapMetalDealers({ name, licence_number, place, council, sta
   if (matchedCouncil) params["local-authority"] = matchedCouncil;
   const items = name ? await searchByName(name, params) : await request(params);
   let rows = items.map((item) => name ? { name_match: NAME_MATCH[nameCloseness(item, name)], ...summarise2(item) } : summarise2(item));
+  const sameNameAnyStatus = rows.filter((r) => r.name_match === NAME_MATCH[SAME]).length;
   if (status !== "any") rows = rows.filter((r) => r.status === status);
+  const sameName = rows.filter((r) => r.name_match === NAME_MATCH[SAME]).length;
+  const hidden = sameNameAnyStatus - sameName;
   const order = { "in date": 0, unclear: 1, expired: 2 };
   rows.sort(
     (a, b) => (name ? NAME_MATCH.indexOf(a.name_match) - NAME_MATCH.indexOf(b.name_match) : 0) || order[a.status] - order[b.status] || (a.holders[0]?.business ?? a.holders[0]?.licensee ?? "").localeCompare(b.holders[0]?.business ?? b.holders[0]?.licensee ?? "", "en-GB") || a.licence_number.localeCompare(b.licence_number)
@@ -37030,7 +37041,9 @@ async function findScrapMetalDealers({ name, licence_number, place, council, sta
     ...matchedCouncil ? { council: matchedCouncil } : {},
     licences: page,
     notes: [
-      ...rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer."],
+      ...rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer.", ...name ? ["Try fewer words, or leave the final s off a word."] : []],
+      ...name && rows.length && !sameName ? [`No licence shown has exactly the name "${name}". The ones listed may belong to different businesses, so do not treat one as this dealer without checking.`] : [],
+      ...hidden ? [`${hidden} ${hidden === 1 ? "licence" : "licences"} with the same name ${hidden === 1 ? "was" : "were"} left out by the status filter. Search again with status "any" to see ${hidden === 1 ? "it" : "them"}.`] : [],
       ...later > 0 ? [`${later} more ${later === 1 ? "licence" : "licences"} matched and ${later === 1 ? "is" : "are"} not shown here. ${name ? "The closest names come first, but the" : "The"} dealer you want may be further down. Before saying a dealer is not listed, use next_offset to see the rest or narrow the search.`] : [],
       ...place ? ["Searching by place leaves out mobile collectors, whose entries have no address."] : [],
       "Status is worked out from the expiry date only. A licence can be renewed, suspended or cancelled before this register shows it. The council that issued the licence has the final word.",
@@ -37092,7 +37105,7 @@ server.registerTool(
   "find_scrap_metal_dealers",
   {
     title: "Find scrap metal dealer licences",
-    description: "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. With a name, the closest names come first and name_match says how close each one is. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
+    description: "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. With a name, the closest names come first and name_match says how close each one is. Only 'same name' is the name you asked for; anything else, even 'nearly the same name', may be a different business. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
     inputSchema: {
       name: external_exports.string().trim().min(2).max(100).optional().describe("Business or licensee name. Each word matches the start of a word, e.g. 'church plant'. Punctuation and 'Ltd' do not matter."),
       licence_number: external_exports.string().trim().min(1).max(50).optional().describe("Licence number, e.g. 'LEISMS0019'. Different councils can use the same number."),

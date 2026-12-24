@@ -55,7 +55,7 @@ All three only read data. Searches return 10 results at a time unless you ask fo
 - **A classification isn't today's water quality.** It's yearly and uses up to four years of samples. Sampling and most forecasts stop outside the May to September season. Check the official page and the signs at the site before you swim.
 - **Some warnings in the official data were never closed.** The server gives the start date and says when one may be out of date.
 - **The licence register can be late or incomplete.** Licence status here comes only from the expiry date. If a dealer is missing or expired, ask the council before drawing a conclusion.
-- **Licence searches by name can bring back many dealers.** The closest names come first, and each result says how close its name is.
+- **Licence searches by name can bring back many dealers.** The closest names come first, and each result says how close its name is. Only "same name" means the name you asked for. "Nearly the same name" may be a different business, as "A B Metals" and "A & B Metals" could be.
 - **Some licence entries are merged.** Where the register has put several entries under one number, the server says so and doesn't guess.
 
 ## Privacy

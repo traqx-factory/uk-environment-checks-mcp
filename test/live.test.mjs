@@ -139,3 +139,28 @@ test("a sample of punctuated names on the register each comes first in its own s
     assert.equal(licences[0]?.name_match, "same name", name);
   }
 });
+
+test("a similarly named dealer never comes before the dealer asked for", async () => {
+  const plain = (s) => s.toLowerCase().replace(/&/g, "and").replace(/\b(ltd|limited)\b/g, "").replace(/[^a-z0-9]/g, "");
+  for (const name of ["The Metal Man", "J S Metals", "RS Metals", "DS Scrap Metal", "RB Metals", "Smith Services"]) {
+    const { licences } = await findScrapMetalDealers({ name });
+    assert.equal(licences[0].name_match, "same name", name);
+    const names = licences[0].holders.flatMap((h) => [h.business, h.licensee]).filter(Boolean);
+    assert.ok(names.some((n) => plain(n) === plain(name)), `${name}: ${names}`);
+  }
+});
+
+test("a filter that hides the dealer asked for says so", async () => {
+  const { licences, notes } = await findScrapMetalDealers({ name: "The Metal Man", status: "in date" });
+  assert.ok(licences.every((l) => l.name_match !== "same name"));
+  assert.ok(notes.some((n) => /left out by the status filter/.test(n)));
+});
+
+test("an extra s still finds the dealer, and Ltd alone matches no name", async () => {
+  for (const name of ["European Metals Recycling", "Bristol Scrap Metals", "S & S Scrap Metals"]) {
+    const { licences } = await findScrapMetalDealers({ name });
+    assert.equal(licences[0]?.name_match, "nearly the same name", name);
+  }
+  const ltd = await findScrapMetalDealers({ name: "Ltd" });
+  assert.ok(ltd.licences.every((l) => l.name_match === "shares words"));
+});

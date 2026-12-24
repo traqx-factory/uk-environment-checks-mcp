@@ -42,32 +42,42 @@ const request = async (params) => {
   return items;
 };
 
-const NAME_MATCH = ["same name", "starts the same", "shares words"];
+const NAME_MATCH = ["same name", "nearly the same name", "starts the same", "shares words"];
+const [SAME, NEARLY, STARTS, SHARES] = NAME_MATCH.keys();
 
-/** Drops spaces, punctuation and company endings, so "S.M Metals Ltd" and "SM Metals" compare as equal. */
-const compact = (name) => fold(name).replace(/\b(and|the|ltd|limited|llp|plc)\b/g, "").replace(/ /g, "") || fold(name).replace(/ /g, "");
+const withoutCompanyType = (name) => fold(String(name).replace(/\+/g, " and ")).replace(/\b(ltd|limited|llp|plc)\b/g, " ").trim();
+
+/** Ignores only case, punctuation, spacing, "&" or "+" for "and", and company endings. "J S Metals" and "J & S Metals" stay different. */
+const strictKey = (name) => withoutCompanyType(name).replace(/ /g, "");
+
+/** Also ignores "and", "the" and a final "s" on longer words. Names that match only this way may be different businesses. */
+const looseKey = (name) => withoutCompanyType(name).replace(/\b(and|the)\b/g, " ").replace(/\b([a-z0-9]{3,})s\b/g, "$1").replace(/ /g, "");
 
 /** How close a licence's names are to the one asked for: an index into NAME_MATCH. */
 export function nameCloseness(item, asked) {
-  const wanted = compact(asked);
+  const strict = strictKey(asked);
+  if (!strict) return SHARES; // Only a company ending, such as "Ltd", which says nothing about the name.
   const names = list(item.holder)
     .flatMap((h) => [...list(h.name), ...list(h.memberOf).flatMap((m) => list(m.businessName))])
-    .flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|[\n()]/i)])
-    .map(compact)
-    .filter(Boolean);
-  if (names.includes(wanted)) return 0;
-  return names.some((n) => n.startsWith(wanted)) ? 1 : 2;
+    .flatMap((n) => [n, ...String(n).split(/\bt\/a\b|\btrading as\b|\n/i)]);
+  if (names.some((n) => strictKey(n) === strict)) return SAME;
+  const loose = looseKey(asked);
+  if (!loose) return SHARES;
+  // A name in brackets may be a former name, a place or another firm, so it never counts as the same name.
+  const looser = names.flatMap((n) => [n, ...String(n).split(/[()]/)]).map(looseKey).filter(Boolean);
+  if (looser.includes(loose)) return NEARLY;
+  return looser.some((n) => n.startsWith(loose)) ? STARTS : SHARES;
 }
 
 /**
  * The register's own name search treats "S & S", "S and S" and "SS" as different, and so misses some dealers.
- * Add any licence whose name is the same, or starts the same, once punctuation is ignored.
+ * Add any licence whose name is the same, nearly the same or starts the same.
  */
 async function searchByName(name, otherParams) {
   const [found, all] = await Promise.all([request({ ...otherParams, "name-search": name }), request(otherParams)]);
   const seen = new Set(found.map((i) => i["@id"]));
-  const longEnough = compact(name).length >= 5;
-  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? 1 : 0));
+  const longEnough = looseKey(name).length >= 5;
+  const missed = all.filter((i) => !seen.has(i["@id"]) && nameCloseness(i, name) <= (longEnough ? STARTS : NEARLY));
   return [...found, ...missed];
 }
 
@@ -101,7 +111,10 @@ export async function findScrapMetalDealers({ name, licence_number, place, counc
 
   const items = name ? await searchByName(name, params) : await request(params);
   let rows = items.map((item) => (name ? { name_match: NAME_MATCH[nameCloseness(item, name)], ...summarise(item) } : summarise(item)));
+  const sameNameAnyStatus = rows.filter((r) => r.name_match === NAME_MATCH[SAME]).length;
   if (status !== "any") rows = rows.filter((r) => r.status === status);
+  const sameName = rows.filter((r) => r.name_match === NAME_MATCH[SAME]).length;
+  const hidden = sameNameAnyStatus - sameName;
   const order = { "in date": 0, unclear: 1, expired: 2 };
   rows.sort(
     (a, b) =>
@@ -119,7 +132,9 @@ export async function findScrapMetalDealers({ name, licence_number, place, counc
     ...(matchedCouncil ? { council: matchedCouncil } : {}),
     licences: page,
     notes: [
-      ...(rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer."]),
+      ...(rows.length ? [] : ["Nothing matched. That does not prove a dealer is unlicensed: the register can be out of date or incomplete. Ask the council that covers the dealer.", ...(name ? ["Try fewer words, or leave the final s off a word."] : [])]),
+      ...(name && rows.length && !sameName ? [`No licence shown has exactly the name "${name}". The ones listed may belong to different businesses, so do not treat one as this dealer without checking.`] : []),
+      ...(hidden ? [`${hidden} ${hidden === 1 ? "licence" : "licences"} with the same name ${hidden === 1 ? "was" : "were"} left out by the status filter. Search again with status "any" to see ${hidden === 1 ? "it" : "them"}.`] : []),
       ...(later > 0
         ? [`${later} more ${later === 1 ? "licence" : "licences"} matched and ${later === 1 ? "is" : "are"} not shown here. ${name ? "The closest names come first, but the" : "The"} dealer you want may be further down. Before saying a dealer is not listed, use next_offset to see the rest or narrow the search.`]
         : []),

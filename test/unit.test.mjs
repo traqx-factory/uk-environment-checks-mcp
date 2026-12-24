@@ -58,11 +58,21 @@ test("merged entries with mixed dates are unclear and carry a warning", () => {
   assert.match(row.warning, /merged/);
 });
 
+const close = (business, asked) => nameCloseness(entry({ holder: { name: "Someone Else", memberOf: { businessName: business } } }), asked);
+
 test("dealer names are compared without punctuation or company endings", () => {
-  const close = (business, asked) => nameCloseness(entry({ holder: { name: "Someone Else", memberOf: { businessName: business } } }), asked);
   assert.equal(close("S & S Scrap Metal", "S and S Scrap Metal"), 0);
+  assert.equal(close("S & S Scrap Metal", "S + S Scrap Metal"), 0);
   assert.equal(close("S.M Metals", "SM Metals Ltd"), 0);
   assert.equal(close("Donald Ward Limited t/a Ward", "Ward"), 0);
-  assert.equal(close("S&S Scrap Collection", "S + S Scrap"), 1);
-  assert.equal(close("Bristol Scrap Metal Ltd", "S & S Scrap Metal"), 2);
+  assert.equal(close("S&S Scrap Collection", "S + S Scrap"), 2);
+  assert.equal(close("Bristol Scrap Metal Ltd", "S & S Scrap Metal"), 3);
+});
+
+test("a similar name is never called the same name", () => {
+  assert.equal(close("Metal Man Ltd", "The Metal Man"), 1);
+  assert.equal(close("J & S Metals Ltd", "J S Metals"), 1);
+  assert.equal(close("Downham Market Waste Disposal (Smith Services)", "Smith Services"), 1);
+  assert.equal(close("European Metal Recycling Ltd", "European Metals Recycling"), 1);
+  assert.equal(close("Tandom Metallurgical (Midlands) Ltd", "Ltd"), 3);
 });

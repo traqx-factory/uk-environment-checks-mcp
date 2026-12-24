@@ -64,7 +64,7 @@ server.registerTool(
   {
     title: "Find scrap metal dealer licences",
     description:
-      "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. With a name, the closest names come first and name_match says how close each one is. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
+      "Search the public register of scrap metal dealer licences in England, to see whether a dealer or mobile collector has a licence and when it expires. Search by business or licensee name, licence number, place or council. Give at least one; results must match all that you give. With a name, the closest names come first and name_match says how close each one is. Only 'same name' is the name you asked for; anything else, even 'nearly the same name', may be a different business. Finding nothing does not prove that a dealer is unlicensed. Does not cover waste carrier registrations, which are a separate register.",
     inputSchema: {
       name: z.string().trim().min(2).max(100).optional().describe("Business or licensee name. Each word matches the start of a word, e.g. 'church plant'. Punctuation and 'Ltd' do not matter."),
       licence_number: z.string().trim().min(1).max(50).optional().describe("Licence number, e.g. 'LEISMS0019'. Different councils can use the same number."),

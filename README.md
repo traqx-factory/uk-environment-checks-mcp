@@ -32,6 +32,12 @@ On Windows, if the server doesn't start, use `"command": "cmd"` and put `"/c", "
 
 **Claude Desktop, without a settings file:** download the `.mcpb` file from the [latest release](https://github.com/traqx-factory/uk-environment-checks-mcp/releases/latest) and open it with Claude Desktop. This way doesn't need Node.js.
 
+## Glama listing
+
+[![UK Environment Checks MCP server](https://glama.ai/mcp/servers/traqx-factory/uk-environment-checks-mcp/badges/score.svg)](https://glama.ai/mcp/servers/traqx-factory/uk-environment-checks-mcp)
+
+You can look through the tools and see Glama's score on [our Glama listing](https://glama.ai/mcp/servers/traqx-factory/uk-environment-checks-mcp).
+
 ## Things to ask
 
 - "Which beaches within 10 km of TR26 1LP are rated Excellent?"

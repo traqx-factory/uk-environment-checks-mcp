@@ -1,5 +1,7 @@
 # UK Environment Checks
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-traqx-factory-uk-environment-checks-mcp-0ee071a0/badge.svg)](https://www.tensorblock.co/mcp/servers/github-traqx-factory-uk-environment-checks-mcp-0ee071a0)
+
 An MCP server that lets AI assistants look up two sets of open official data for England:
 
 - **Bathing water quality:** how clean the officially tested beaches, lakes and rivers are, with any pollution forecasts and incidents.
